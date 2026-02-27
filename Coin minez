@@ -1,0 +1,87 @@
+Folder structure for a ready-to-host GitHub Pages BTC dashboard:
+
+btc-dashboard/ ├── index.html
+
+
+---
+
+Contents of index.html:
+
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live BTC Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body { font-family: Arial, sans-serif; background: #121212; color: #e0e0e0; padding: 10px; }
+h1 { text-align: center; color: #f39c12; }
+.price { text-align: center; font-size: 1.5em; margin: 10px 0; }
+.interval { display:flex; justify-content: space-between; margin:8px 0; }
+.prediction { font-weight:bold; }
+.up { color:#2ecc71; }
+.down { color:#e74c3c; }
+.no { color:#95a5a6; }
+canvas { background: #1e1e1e; border-radius:5px; margin-top:10px; }
+</style>
+</head>
+<body><h1>Live BTC Dashboard</h1>
+<div class="price" id="btc-price">Connecting...</div>
+<div class="interval" id="interval-30"><span>30s:</span> <span class="prediction">—</span></div>
+<div class="interval" id="interval-60"><span>60s:</span> <span class="prediction">—</span></div>
+<div class="interval" id="interval-120"><span>120s:</span> <span class="prediction">—</span></div>
+<div class="interval" id="interval-300"><span>300s:</span> <span class="prediction">—</span></div>
+<canvas id="btcChart" height="200"></canvas><script>
+const intervals = [30, 60, 120, 300];
+const priceHistory = [];
+const ctx = document.getElementById('btcChart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: { labels: [], datasets: [{ label:'BTC Price', data:[], borderColor:'#f39c12', backgroundColor:'rgba(243,156,18,0.2)', tension:0.3, pointRadius:0 }] },
+  options: { responsive:true, plugins:{legend:{display:false}}, scales:{x:{display:false},y:{beginAtZero:false}} }
+});
+
+function simpleEMA(arr, period=5){
+  if(arr.length < period) period = arr.length;
+  return arr.slice(-period).reduce((a,b)=>a+b,0)/period;
+}
+
+function generatePrediction(arr){
+  if(arr.length<2) return ["NO PREDICTION",0];
+  const shortE = simpleEMA(arr,3);
+  const longE  = simpleEMA(arr,7);
+  const momentum = arr[arr.length-1] - arr[0];
+  let score = 0.5*((shortE-longE)/10 + 0.5) + 0.5*((momentum/20)+0.5);
+  score = Math.max(0, Math.min(1, score));
+  if(score>0.55) return ["UP",score];
+  if(score<0.45) return ["DOWN",score];
+  return ["NO PREDICTION",score];
+}
+
+function updatePredictions(){
+  intervals.forEach(interval=>{
+    const el = document.querySelector(`#interval-${interval} .prediction`);
+    const win = priceHistory.slice(-interval);
+    const [pred, conf] = generatePrediction(win);
+    el.textContent = pred==="NO PREDICTION" ? pred : `${pred} (${conf.toFixed(2)})`;
+    el.className = `prediction ${pred.toLowerCase()}`;
+  });
+}
+
+const ws = new WebSocket('wss://stream.binance.com:9443/ws/btcusdt@trade');
+ws.onmessage = e => {
+  const data = JSON.parse(e.data);
+  const price = parseFloat(data.p);
+  document.getElementById('btc-price').textContent = `BTC Price: $${price.toLocaleString()}`;
+  priceHistory.push(price);
+  if(priceHistory.length>500) priceHistory.shift();
+
+  chart.data.labels.push('');
+  chart.data.datasets[0].data.push(price);
+  if(chart.data.labels.length>100){ chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+  chart.update();
+
+  updatePredictions();
+};
+</script></body>
+</html>
