@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>BTC Indicator Dashboard</title>
+<style>
+  body { font-family: Arial; text-align: center; margin-top: 30px; }
+  .green { color: green; font-weight: bold; }
+  .red { color: red; font-weight: bold; }
+  .neutral { color: gray; }
+  .box { margin: 15px; font-size: 18px; }
+</style>
+</head>
+<body>
+
+<h1>Bitcoin Indicator Dashboard</h1>
+<div class="box" id="price">Loading price...</div>
+
+<div class="box">EMA Trend: <span id="emaSignal"></span></div>
+<div class="box">RSI: <span id="rsiValue"></span></div>
+<div class="box">MACD: <span id="macdSignal"></span></div>
+
+<div class="box">30s Direction: <span id="dir30"></span></div>
+<div class="box">60s Direction: <span id="dir60"></span></div>
+<div class="box">120s Direction: <span id="dir120"></span></div>
+<div class="box">300s Direction: <span id="dir300"></span></div>
+
+<script>
+let prices = [];
+let ema12 = null;
+let ema26 = null;
+let macdValues = [];
+
+function calculateEMA(price, period, prevEMA) {
+  const k = 2 / (period + 1);
+  return prevEMA === null ? price : price * k + prevEMA * (1 - k);
+}
+
+function calculateRSI(period = 14) {
+  if (prices.length < period + 1) return null;
+  let gains = 0, losses = 0;
+  for (let i = prices.length - period; i < prices.length; i++) {
+    let diff = prices[i] - prices[i - 1];
+    if (diff > 0) gains += diff;
+    else losses -= diff;
+  }
+  let avgGain = gains / period;
+  let avgLoss = losses / period;
+  if (avgLoss === 0) return 100;
+  let rs = avgGain / avgLoss;
+  return 100 - (100 / (1 + rs));
+}
+
+function updateDirection(seconds, elementId) {
+  if (prices.length < seconds) return;
+  let past = prices[prices.length - seconds];
+  let current = prices[prices.length - 1];
+  let el = document.getElementById(elementId);
+  if (current > past) { el.textContent = "BUY UP"; el.className = "green"; }
+  else if (current < past) { el.textContent = "BUY DOWN"; el.className = "red"; }
+  else { el.textContent = "NEUTRAL"; el.className = "neutral"; }
+}
+
+async function getBTCPrice() {
+  const response = await fetch("https://api.coinbase.com/v2/prices/BTC-USD/spot");
+  const data = await response.json();
+  return parseFloat(data.data.amount);
+}
+
+async function update() {
+  try {
+    const price = await getBTCPrice();
+    prices.push(price);
+    if (prices.length > 1000) prices.shift();
+    document.getElementById("price").innerHTML = "Current Price: $" + price.toFixed(2);
+
+    ema12 = calculateEMA(price, 12, ema12);
+    ema26 = calculateEMA(price, 26, ema26);
+
+    let emaSignal = document.getElementById("emaSignal");
+    if (ema12 && ema26) {
+      if (ema12 > ema26) { emaSignal.textContent = "BUY UP"; emaSignal.className = "green"; }
+      else { emaSignal.textContent = "BUY DOWN"; emaSignal.className = "red"; }
+    }
+
+    let rsi = calculateRSI();
+    let rsiEl = document.getElementById("rsiValue");
+    if (rsi !== null) {
+      rsiEl.textContent = rsi.toFixed(2);
+      if (rsi > 70) rsiEl.className = "red";
+      else if (rsi < 30) rsiEl.className = "green";
+      else rsiEl.className = "neutral";
+    }
+
+    let macd = ema12 - ema26;
+    macdValues.push(macd);
+    if (macdValues.length > 9) macdValues.shift();
+    let macdSignal = document.getElementById("macdSignal");
+    if (macdValues.length === 9) {
+      let signalLine = macdValues.reduce((a,b)=>a+b,0)/9;
+      if (macd > signalLine) { macdSignal.textContent = "BUY UP"; macdSignal.className = "green"; }
+      else { macdSignal.textContent = "BUY DOWN"; macdSignal.className = "red"; }
+    }
+
+    updateDirection(30, "dir30");
+    updateDirection(60, "dir60");
+    updateDirection(120, "dir120");
+    updateDirection(300, "dir300");
+
+  } catch (error) { console.error(error); }
+}
+
+setInterval(update, 1000);
+update();
+</script>
+
+</body>
+</html>
